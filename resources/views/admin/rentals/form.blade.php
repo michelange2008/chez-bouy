@@ -47,6 +47,13 @@
                     <input id="rental-amount" name="amount" type="number" min="0.01" max="99999999.99" step="0.01" value="{{ old('amount', $rental->amount) }}">
                 </div>
             </div>
+            @if($rental->exists)
+                <input type="hidden" name="cancelled" value="0">
+                <label class="media-checkbox" for="rental-cancelled">
+                    <input id="rental-cancelled" type="checkbox" name="cancelled" value="1" @checked(old('cancelled', $rental->cancelled))>
+                    {{ __('rentals.cancelled') }}
+                </label>
+            @endif
         </section>
         <div class="users-form-actions">
             <a class="media-button" href="{{ route('admin.rentals') }}">{{ __('notes.cancel') }}</a>

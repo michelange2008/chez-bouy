@@ -65,6 +65,7 @@ class RentalCodeRemindersTest extends TestCase
         $arrival = ['arrival' => '2027-02-12', 'departure' => '2027-02-19'];
         $due = Rental::factory()->create($arrival);
         Rental::factory()->create([...$arrival, 'codes_sent' => true]);
+        Rental::factory()->create([...$arrival, 'cancelled' => true]);
         Rental::factory()->create([...$arrival, 'type' => 'family']);
         Rental::factory()->create([...$arrival, 'arrival' => '2027-02-11']);
         Rental::factory()->create([...$arrival, 'arrival' => '2027-02-13']);

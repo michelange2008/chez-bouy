@@ -7,6 +7,7 @@ use App\Http\Requests\SaveRentalRequest;
 use App\InfomaniakCalendar;
 use App\Models\Rental;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -31,7 +32,13 @@ class RentalController extends Controller
         $lastReminderArrival = $today->addDays(Rental::CODE_REMINDER_DAYS)->toDateString();
         $showPast = $request->boolean('past');
         $rentals = Rental::with('user:id,name,first_name,email')
-            ->where('departure', $showPast ? '<' : '>=', $firstReminderArrival)
+            ->where(function (Builder $query) use ($showPast, $firstReminderArrival): void {
+                if ($showPast) {
+                    $query->where('departure', '<', $firstReminderArrival)->orWhere('cancelled', true);
+                } else {
+                    $query->where('departure', '>=', $firstReminderArrival)->where('cancelled', false);
+                }
+            })
             ->orderBy('arrival', $showPast ? 'desc' : 'asc')
             ->orderByDesc('id')
             ->paginate(20)
@@ -52,6 +59,10 @@ class RentalController extends Controller
 
     public function sendAccessEmail(Rental $rental): RedirectResponse
     {
+        if ($rental->cancelled) {
+            return back()->withErrors(['access_email' => __('rentals.access_email_cancelled')]);
+        }
+
         $guest = $rental->user;
 
         if ($guest === null || blank($guest->email)) {
@@ -122,13 +133,19 @@ class RentalController extends Controller
         try {
             DB::transaction(function () use ($request, $rental): void {
                 $rental = Rental::lockForUpdate()->findOrFail($rental->id);
-                $data = $request->safe()->only(['arrival', 'departure', 'type', 'amount']);
+                $data = $request->safe()->only(['arrival', 'departure', 'type', 'amount', 'cancelled']);
                 $rental->fill([...$data, 'amount' => $data['amount'] ?? null]);
 
                 $needsSync = $rental->calendar_event_id === null || $rental->isDirty(['arrival', 'departure', 'type']);
                 $rental->save();
 
-                if ($needsSync) {
+                if ($rental->cancelled) {
+                    if ($rental->calendar_event_id !== null) {
+                        $this->calendar->delete((string) $rental->calendar_event_id, allowMissing: true);
+                        $rental->calendar_event_id = null;
+                        $rental->save();
+                    }
+                } elseif ($needsSync) {
                     $eventId = $this->syncEvent($rental);
                     if ($rental->calendar_event_id === null) {
                         $rental->calendar_event_id = $eventId;
@@ -140,7 +157,8 @@ class RentalController extends Controller
             return $this->calendarFailure($exception);
         }
 
-        return $this->saved('updated');
+        return redirect()->route('admin.rentals', $rental->fresh()->cancelled ? ['past' => 1] : [])
+            ->with('status', __('rentals.updated'));
     }
 
     public function updateRemarks(Request $request, Rental $rental): RedirectResponse

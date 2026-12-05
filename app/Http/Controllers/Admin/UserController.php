@@ -68,6 +68,7 @@ class UserController extends Controller
         }
 
         if ($user->is_active && ! (bool) $data['is_active'] && Rental::where('user_id', $user->id)
+            ->where('cancelled', false)
             ->whereDate('departure', '>=', now(InfomaniakCalendar::TIMEZONE)->toDateString())
             ->exists()) {
             throw ValidationException::withMessages(['is_active' => __('users.cannot_deactivate_with_stays')]);

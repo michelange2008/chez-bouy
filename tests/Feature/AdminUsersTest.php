@@ -172,6 +172,21 @@ class AdminUsersTest extends TestCase
         $this->assertFalse($user->fresh()->is_active);
     }
 
+    public function test_la_desactivation_est_autorisee_si_le_sejour_futur_est_annule(): void
+    {
+        $this->travelTo(Carbon::parse('2027-02-05', 'Europe/Paris'));
+        $this->admin();
+        $user = User::factory()->create();
+        Rental::factory()->create([
+            'user_id' => $user->id, 'arrival' => '2027-02-12', 'departure' => '2027-02-19', 'cancelled' => true,
+        ]);
+
+        $this->patch(route('admin.users.update', $user), $this->profile(['is_active' => '0']))
+            ->assertValid()->assertRedirect(route('admin.users'));
+
+        $this->assertFalse($user->fresh()->is_active);
+    }
+
     public function test_une_tentative_de_changement_email_est_refusee(): void
     {
         $this->admin();

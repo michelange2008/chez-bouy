@@ -12,7 +12,7 @@ use Illuminate\Support\Number;
 #[Fillable([
     'arrival', 'departure', 'type', 'amount', 'deposit_date', 'deposit_amount', 'balance_date',
     'balance_amount', 'contract_sent', 'contract_signed', 'marie_notified', 'mail_envoye', 'concierge_notified', 'guide_sent', 'codes_sent',
-    'brings_linen', 'does_cleaning', 'remarks',
+    'brings_linen', 'does_cleaning', 'remarks', 'cancelled',
 ])]
 class Rental extends Model
 {
@@ -73,6 +73,7 @@ class Rental extends Model
     protected function casts(): array
     {
         return [
+            'cancelled' => 'boolean',
             'arrival' => 'date',
             'departure' => 'date',
             'deposit_date' => 'date',

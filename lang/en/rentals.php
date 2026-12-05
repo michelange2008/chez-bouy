@@ -1,6 +1,8 @@
 <?php
 
 return [
+    'cancelled' => 'Cancelled',
+    'access_email_cancelled' => 'Access emails cannot be sent for a cancelled stay.',
     'codes_to_send' => 'Access codes to send',
     'code_reminder_email' => [
         'subject' => 'Chez Bouy – access code reminder',

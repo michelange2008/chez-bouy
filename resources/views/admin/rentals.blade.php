@@ -48,7 +48,9 @@
                             @if($isPaidRental)
                                 <span class="text-sm">{{ $rental->amount === null ? '—' : Number::currency((float) $rental->amount, 'EUR', locale: app()->getLocale()) }}</span>
                             @endif
-                            @if(! $isFamily && $showPast)
+                            @if($rental->cancelled)
+                                <span class="text-sm">{{ __('rentals.cancelled') }}</span>
+                            @elseif(! $isFamily && $showPast)
                                 <span class="text-sm">{{ __('rentals.past') }}</span>
                             @endif
                         </div>
@@ -56,7 +58,7 @@
                             <a class="media-button size-8 min-h-0! shrink-0 p-0!" href="{{ route('admin.rentals.edit', $rental) }}" title="{{ __('notes.modify') }}" aria-label="{{ __('notes.modify') }} — {{ $rental->guestName() }}">
                                 <svg class="size-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 3 5 5-12 12H4v-5L16 3Z M13 6l5 5"/></svg>
                             </a>
-                            @if(filled($rental->user?->email))
+                            @if(! $rental->cancelled && filled($rental->user?->email))
                                 <details class="media-delete mt-0! max-sm:max-w-24 max-sm:text-right">
                                     <summary class="media-button ms-auto size-8 min-h-0! p-0!" title="{{ __('rentals.send_access_email') }}" aria-label="{{ __('rentals.send_access_email') }} — {{ $rental->guestName() }}">
                                         <svg class="size-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>

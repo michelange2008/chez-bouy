@@ -1,6 +1,8 @@
 <?php
 
 return [
+    'cancelled' => 'Annullata',
+    'access_email_cancelled' => 'Non è possibile inviare email di accesso per un soggiorno annullato.',
     'codes_to_send' => 'Codici da inviare',
     'code_reminder_email' => [
         'subject' => 'Chez Bouy – promemoria per l’invio dei codici',

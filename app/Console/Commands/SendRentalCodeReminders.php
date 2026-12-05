@@ -27,6 +27,7 @@ class SendRentalCodeReminders extends Command
             ->whereDate('arrival', $arrival)
             ->whereIn('type', Rental::TYPES_WITH_CODES)
             ->where('codes_sent', false)
+            ->where('cancelled', false)
             ->lazyById();
 
         foreach ($rentals as $rental) {

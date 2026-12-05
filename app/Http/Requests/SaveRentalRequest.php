@@ -34,6 +34,7 @@ class SaveRentalRequest extends FormRequest
         if ($this->route('rental')) {
             return [
                 ...$stay,
+                'cancelled' => ['sometimes', 'boolean'],
                 ...array_fill_keys(['user_id', 'new_name', 'new_first_name', 'new_email'], ['prohibited']),
             ];
         }
@@ -52,7 +53,8 @@ class SaveRentalRequest extends FormRequest
     /** @return array<int, \Closure(Validator): void> */
     public function after(): array
     {
-        if ($this->route('rental')) {
+        $rental = $this->route('rental');
+        if ($rental && (! $rental->cancelled || ! $this->has('cancelled') || $this->boolean('cancelled'))) {
             return [];
         }
 
@@ -64,6 +66,7 @@ class SaveRentalRequest extends FormRequest
 
                 $overlappingStay = Rental::whereDate('arrival', '<', $this->input('departure'))
                     ->whereDate('departure', '>', $this->input('arrival'))
+                    ->where('cancelled', false)
                     ->orderBy('arrival')
                     ->orderBy('id')
                     ->first(['arrival', 'departure']);

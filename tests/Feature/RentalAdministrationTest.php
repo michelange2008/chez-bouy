@@ -45,6 +45,127 @@ class RentalAdministrationTest extends TestCase
             ->assertSee($editUrl($finished))->assertDontSee($editUrl($endsToday))->assertDontSee($editUrl($upcoming));
     }
 
+    public function test_cancelled_stays_are_archived_without_access_email_or_code_reminder(): void
+    {
+        $this->travelTo(Carbon::parse('2027-02-05', 'Europe/Paris'));
+        $this->actingAs(User::factory()->create(['role' => 'admin']));
+        $rental = Rental::factory()->create([...self::DATES, 'cancelled' => true]);
+        $editUrl = route('admin.rentals.edit', $rental);
+        $sendUrl = route('admin.rentals.send-access-email', $rental);
+        Event::fake([MessageSent::class]);
+
+        $this->get(route('admin.rentals'))->assertOk()->assertDontSee($editUrl);
+        $this->get(route('admin.rentals', ['past' => 1]))->assertOk()
+            ->assertSee($editUrl)->assertSeeText(__('rentals.cancelled'))
+            ->assertDontSee($sendUrl)->assertDontSeeText(__('rentals.codes_to_send'));
+        $this->post($sendUrl)->assertSessionHasErrors(['access_email' => __('rentals.access_email_cancelled')]);
+
+        Event::assertNotDispatched(MessageSent::class);
+        $this->assertDatabaseHas('rentals', ['id' => $rental->id, 'mail_envoye' => false]);
+    }
+
+    public function test_cancelling_a_stay_removes_its_event_but_keeps_its_history(): void
+    {
+        $this->actingAs(User::factory()->create(['role' => 'admin']));
+        $rental = Rental::factory()->create([
+            ...self::DATES, 'calendar_event_id' => 123, 'deposit_amount' => 200, 'remarks' => 'Acompte conservé',
+        ]);
+        Http::fake([self::API.'/123*' => Http::response(['data' => ['id' => 123, 'calendar_id' => 17]])]);
+
+        $this->get(route('admin.rentals.edit', $rental))->assertOk()->assertSee('name="cancelled"', false);
+        $this->patch(route('admin.rentals.update', $rental), [
+            ...self::DATES, 'type' => 'rental', 'amount' => 700, 'cancelled' => 1,
+        ])->assertValid()->assertRedirect(route('admin.rentals', ['past' => 1]));
+
+        $this->assertDatabaseHas('rentals', [
+            'id' => $rental->id, 'cancelled' => true, 'calendar_event_id' => null,
+            'deposit_amount' => 200, 'remarks' => 'Acompte conservé',
+        ]);
+        Http::assertSent(fn (Request $request): bool => $request->method() === 'DELETE'
+            && $request->url() === self::API.'/123?calendar_id=17');
+    }
+
+    public function test_calendar_failure_leaves_the_stay_active(): void
+    {
+        $this->actingAs(User::factory()->create(['role' => 'admin']));
+        $rental = Rental::factory()->create([...self::DATES, 'calendar_event_id' => 123]);
+        Http::fake([self::API.'/123*' => Http::response([], 503)]);
+
+        $this->patch(route('admin.rentals.update', $rental), [
+            ...self::DATES, 'type' => 'rental', 'amount' => 700, 'cancelled' => 1,
+        ])->assertInvalid('calendar');
+
+        $this->assertDatabaseHas('rentals', ['id' => $rental->id, 'cancelled' => false, 'calendar_event_id' => 123]);
+    }
+
+    public function test_editing_a_cancelled_stay_does_not_recreate_its_event(): void
+    {
+        $this->actingAs(User::factory()->create(['role' => 'admin']));
+        $rental = Rental::factory()->create([...self::DATES, 'cancelled' => true]);
+
+        $this->patch(route('admin.rentals.update', $rental), [
+            ...self::DATES, 'departure' => '2027-02-20', 'type' => 'rental', 'amount' => 700, 'cancelled' => 1,
+        ])->assertValid()->assertRedirect(route('admin.rentals', ['past' => 1]));
+
+        $this->assertDatabaseHas('rentals', ['id' => $rental->id, 'cancelled' => true, 'calendar_event_id' => null]);
+        Http::assertNothingSent();
+    }
+
+    public function test_reinstating_a_cancelled_stay_recreates_its_event(): void
+    {
+        $this->actingAs(User::factory()->create(['role' => 'admin']));
+        $rental = Rental::factory()->create([...self::DATES, 'cancelled' => true]);
+        Http::fake([self::API => Http::response(['data' => ['id' => 456]], 201)]);
+
+        $this->patch(route('admin.rentals.update', $rental), [
+            ...self::DATES, 'type' => 'rental', 'amount' => 700, 'cancelled' => 0,
+        ])->assertValid()->assertRedirect(route('admin.rentals'));
+
+        $this->assertDatabaseHas('rentals', ['id' => $rental->id, 'cancelled' => false, 'calendar_event_id' => 456]);
+        Http::assertSent(fn (Request $request): bool => $request->method() === 'POST');
+    }
+
+    public function test_reinstating_a_cancelled_stay_rejects_dates_already_booked(): void
+    {
+        $this->actingAs(User::factory()->create(['role' => 'admin']));
+        $rental = Rental::factory()->create([...self::DATES, 'cancelled' => true]);
+        Rental::factory()->create(self::DATES);
+
+        $this->patch(route('admin.rentals.update', $rental), [
+            ...self::DATES, 'type' => 'rental', 'amount' => 700, 'cancelled' => 0,
+        ])->assertInvalid(['arrival' => __('rentals.overlapping_stay', ['arrival' => '12/02/2027', 'departure' => '19/02/2027'])]);
+
+        $this->assertDatabaseHas('rentals', ['id' => $rental->id, 'cancelled' => true, 'calendar_event_id' => null]);
+        Http::assertNothingSent();
+    }
+
+    public function test_cancelled_stays_do_not_block_new_bookings(): void
+    {
+        $this->actingAs(User::factory()->create(['role' => 'admin']));
+        $rental = Rental::factory()->create([...self::DATES, 'cancelled' => true]);
+        Http::fake([self::API => Http::response(['data' => ['id' => 456]], 201)]);
+
+        $this->post(route('admin.rentals.store'), [
+            ...self::DATES, 'type' => 'family', 'user_id' => $rental->user_id,
+        ])->assertValid()->assertRedirect(route('admin.rentals'));
+
+        $this->assertDatabaseHas('rentals', ['calendar_event_id' => 456, 'cancelled' => false]);
+        $this->assertModelExists($rental);
+    }
+
+    public function test_cancellation_requires_a_boolean(): void
+    {
+        $this->actingAs(User::factory()->create(['role' => 'admin']));
+        $rental = Rental::factory()->create(self::DATES);
+
+        $this->patch(route('admin.rentals.update', $rental), [
+            ...self::DATES, 'type' => 'rental', 'amount' => 700, 'cancelled' => 'invalid',
+        ])->assertInvalid('cancelled');
+
+        $this->assertDatabaseHas('rentals', ['id' => $rental->id, 'cancelled' => false]);
+        Http::assertNothingSent();
+    }
+
     public function test_admin_can_save_remarks_from_the_rental_list(): void
     {
         $this->actingAs(User::factory()->create(['role' => 'admin']));
